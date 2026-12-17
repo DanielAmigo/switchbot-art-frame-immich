@@ -6,6 +6,10 @@ import os
 from sync import request, setting, ws_call
 
 
+class AccountUnavailable(RuntimeError):
+    """The Tools account could not read the selected cloud copy."""
+
+
 def identity(entry):
     return [entry["album_id"], entry["image_index"], entry["image_id"]]
 
@@ -124,8 +128,13 @@ class Storage:
                 self.save()
                 await ws_call(self.client, self.ha, "artframe_studio/frame/delete",
                               device_id=self.device, album_id=aid)
-            listing = await self.album()
-            if any(e["album_id"] == aid for e in listing["entries"]):
+            for delay in (0, 3, 8):
+                if delay:
+                    await asyncio.sleep(delay)
+                listing = await self.album()
+                if all(e["album_id"] != aid for e in listing["entries"]):
+                    break
+            else:
                 raise RuntimeError("Cloud removal still pending")
         self.data["records"].remove(record)
         self.data.pop("removing")
@@ -133,7 +142,22 @@ class Storage:
         self.save()
         return local, listing
 
+    async def check_account(self, index):
+        # Tools can delete locally without an account. Verify its cloud access
+        # before touching the local slot. No image content is persisted.
+        try:
+            async with self.client.get(
+                self.ha + "/switchbot_art_frame/frame_image",
+                params={"entity_id": self.sensor, "image_id": index},
+                headers=self.headers, allow_redirects=False,
+            ) as response:
+                if response.status != 200 or response.content_type != "image/jpeg":
+                    raise AccountUnavailable("Check SwitchBot account in Art Frame Tools")
+        except TimeoutError as exc:
+            raise AccountUnavailable("Tools cloud check timed out") from exc
+
     async def evict(self, record):
+        await self.check_account(record["id"][1])
         listing = await self.album()
         local = await self.refresh()
         if local["free_slots"] > 0 and len(listing["entries"]) < listing["capacity"]:
@@ -146,6 +170,11 @@ class Storage:
         reply = await self.service("switchbot_art_frame/delete_image?return_response",
                                    entity_id=self.sensor, image=index)
         result = reply["service_response"][self.sensor]
+        if result.get("cloud_deleted") is True:
+            # Tools already removed the cloud copy. A stale listing is not
+            # permission to send another delete through Studio.
+            self.data["cloud_requested"] = True
+            self.save()
         if (result["deleted_image_id"] != index or result.get("switched_to_image_id") is not None
                 or set(result["remaining_image_ids"]) != set(local["image_ids"]) - {index}):
             raise RuntimeError("Unexpected frame removal result")

@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import aiohttp
 import aiomqtt
 
-from frame_storage import Storage
+from frame_storage import AccountUnavailable, Storage
 from language import tr
 from sync import Store, bootstrap, destination, report, request, setting, sync, ws_call
 
@@ -466,7 +466,10 @@ async def run():
                     outcomes.append(await change(db, state, [n], previous))
                 except Exception as exc:
                     report(exc)
-                    outcomes.append(tr("Delivery failed"))
+                    if isinstance(exc, AccountUnavailable):
+                        outcomes.append(tr("Check SwitchBot account in Art Frame Tools") + " " + n)
+                    else:
+                        outcomes.append(tr("Delivery failed"))
                     if os.getenv("FRAME_DELIVERY") == "studio_ble":
                         state.setdefault("retry", {}).setdefault(n, {})
                 if n in state.get("retry", {}):

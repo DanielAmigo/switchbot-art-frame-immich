@@ -52,7 +52,7 @@ The code uses Studio's panel WebSocket commands. Check compatibility after upgra
 1. Configure [MQTT discovery](https://www.home-assistant.io/integrations/mqtt/) with the default discovery prefix. This project assumes one deployment per broker.
 2. Install [Art Frame Studio](https://github.com/dnlbbrg/art-frame-studio#install), enter the SwitchBot API token and secret, and link the SwitchBot app account in Studio so the coordinator can read each cloud album. Set the physical orientations in Studio.
 3. Pair both devices with [SwitchBot Bluetooth](https://www.home-assistant.io/integrations/switchbot/). Use an adapter in range or the [optional ESPHome proxy](esphome/README.md).
-4. Install [SwitchBot Art Frame Tools](https://github.com/se0siris/ha-switchbot-art-frame#install). Configure each device and confirm that both Local images sensors report counts. The recommended path uses `download_image` and does not require a second account login in Tools. The tested installation also had SwitchBot Cloud configured.
+4. Install [SwitchBot Art Frame Tools](https://github.com/se0siris/ha-switchbot-art-frame#install). Configure each device and confirm that both Local images sensors report counts. Downloading with `download_image` works without signing into Tools. For automatic cleanup, select **Reconfigure** on each Tools entry and link the SwitchBot app account there as well. Without it, Tools can delete locally while the cloud album stays full. The tested installation also had SwitchBot Cloud configured.
 5. Turn off other scheduled slideshows on these frames while using the coordinator.
 
 ## Install the bridge

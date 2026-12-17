@@ -211,6 +211,7 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.dict(os.environ, HA_TOKEN="test", FRAME_AUTO_SPACE="true"))
         self.db = Store(Path("."), "")
         self.addCleanup(self.db.db.close)
+        self.enterContext(patch("frame_storage.Storage.check_account", AsyncMock()))
         self.store = Storage(None, "url", "AA", "sensor.test", [
             dict(platform="switchbot", unique_id="aa_previous_image", entity_id="button.back")
         ], self.db)
@@ -345,3 +346,20 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
             local.update(current_image_id=i, free_slots=local["free_slots"] - 1)
         self.assertEqual(deleted, list(range(3, 25)))
         self.assertEqual(local["image_ids"], [1, 2, *range(25, 33)])
+
+    async def test_unlinked_account_never_deletes_locally(self):
+        from frame_storage import AccountUnavailable
+        self.store.check_account.side_effect = AccountUnavailable()
+        with self.assertRaises(AccountUnavailable):
+            await self.store.prepare("4", ["fit"])
+        self.assertNotIn("removing", self.store.data)
+        self.store.service.assert_not_awaited()
+
+    async def test_delayed_cloud_success_never_sends_duplicate_delete(self):
+        self.store.service.return_value["service_response"]["sensor.test"]["cloud_deleted"] = True
+        self.store.refresh.side_effect = [self.local, self.local, self.after]
+        self.store.album.side_effect = [self.album, self.album, self.album, self.album, self.cloud]
+        with patch("frame_storage.ws_call", AsyncMock()) as ws, patch("frame_storage.asyncio.sleep", AsyncMock()):
+            self.assertEqual(await self.store.prepare("4", ["fit"]), self.cloud)
+            ws.assert_not_awaited()
+        self.store.service.assert_awaited_once()
