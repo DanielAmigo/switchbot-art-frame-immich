@@ -16,16 +16,27 @@
 
 Run `python3 backup.py` from the checkout. The script uses SQLite's online backup API, verifies the database and copies exported dashboard files into a private timestamped directory under backups/. It omits credentials, photos and edits made only in Home Assistant. The snapshot is local. Keep a separate encrypted copy off the host to cover disk failure.
 
-To restore, stop the service, take a fresh snapshot and choose a backup for the same album and Home Assistant installation. The rotation switch returns to its saved state.
+## Restore on another Linux host
+
+Clone the project or unpack the source archive. A Git bundle also works offline.
 
 ```sh
-docker compose down
-python3 backup.py
-# Replace TIMESTAMP with the chosen backup directory.
-install -m 600 backups/TIMESTAMP/sync.db state/sync.db
-docker compose run --rm sync --dry-run
-docker compose up -d --build
+git clone /path/to/immich-to-artframe-v0.1.1.bundle immich-to-artframe
+cd immich-to-artframe
 ```
+
+Recover your private .env separately and copy a trusted backup directory onto the host. Keep the same Home Assistant URL and Studio destination album to preserve the existing mappings. Ensure the configured Docker network exists. Check the snapshot first. The default command leaves the live database untouched.
+
+```sh
+python3 restore.py /path/to/snapshot
+docker compose down
+python3 restore.py /path/to/snapshot --apply
+docker compose build
+docker compose run --rm sync --dry-run
+docker compose up -d
+```
+
+The restore command checks the album ID and writer lock, backs up the old database when present and replaces it atomically with rotation disabled. Review the dry run before starting the service. Restore Home Assistant itself separately. Only generate a new dashboard if the restored instance does not have one.
 
 ## Album changes
 
