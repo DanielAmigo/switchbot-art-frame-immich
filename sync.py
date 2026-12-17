@@ -21,8 +21,20 @@ def setting(name):
     return value
 
 
+class MissingPreview(RuntimeError):
+    """Immich could not serve a requested preview."""
+
+
+class PartialSync(RuntimeError):
+    def __init__(self, stats):
+        super().__init__("Uploads pending. Removals suspended")
+        self.stats = stats
+
+
 async def request(client, method, url, *, binary=False, **kwargs):
     async with client.request(method, url, allow_redirects=False, **kwargs) as r:
+        if binary and r.status == 404 and r.url.path.endswith("/thumbnail"):
+            raise MissingPreview("Immich preview unavailable")
         if r.status != 200:
             raise RuntimeError(f"{method} {r.url.path} HTTP {r.status}")
         if not binary:
@@ -213,6 +225,7 @@ async def sync(dry=False, directory=Path("/state")):
             stats.update(
                 total=len(items),
                 errors=0,
+                missing_previews=0,
                 pending=len(pending),
                 offline=sum(i["offline"] for i in items.values()),
             )
@@ -223,6 +236,8 @@ async def sync(dry=False, directory=Path("/state")):
                     except Exception as exc:
                         report(exc)
                         stats["errors"] += 1
+                        if isinstance(exc, MissingPreview):
+                            stats["missing_previews"] += 1
                         continue
                     assets[uid] = {"image": image, "version": items[uid]["version"]}
                     if image not in live and image not in state["owned"]:
@@ -240,7 +255,9 @@ async def sync(dry=False, directory=Path("/state")):
             if dry:
                 return stats
             if stats["errors"]:
-                raise RuntimeError("Uploads pending. Removals suspended")
+                stats["last"] = db.get("stats", {}).get("last")
+                db.put("stats", stats)
+                raise PartialSync(stats)
             if remove:
                 # Recheck source and destination immediately before changing membership.
                 if await photos(client, api, source, headers) != items:

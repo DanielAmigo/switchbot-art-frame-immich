@@ -19,6 +19,8 @@ class Broker(unittest.IsolatedAsyncioTestCase):
         async def fake():
             nonlocal count
             count += 1
+            if count == 1:
+                raise control.PartialSync(dict(total=17, synced=14, pending=3, errors=3, missing_previews=3))
             return {"blocked": False, "total": 17}
 
         with (
@@ -47,11 +49,14 @@ class Broker(unittest.IsolatedAsyncioTestCase):
                             data = json.loads(msg.payload)
                             self.assertEqual(data["enabled"], "OFF")
                             if data["total"] == 17:
+                                self.assertEqual(data["result"], "14/17 · Missing Immich previews (3)")
+                                self.assertEqual(data["pending"], 3)
                                 break
                         await client.publish(control.ROOT + "/set/sync", "PRESS")
                         await client.publish(control.ROOT + "/set/pause20", "ON")
                         async for msg in client.messages:
-                            if json.loads(msg.payload)["pause20"] == "ON" and count >= 2:
+                            state = json.loads(msg.payload)
+                            if state["pause20"] == "ON" and state["result"] == "Up to date" and count >= 2:
                                 break
                 finally:
                     task.cancel()

@@ -43,6 +43,8 @@
   "Syncing": "Sincronizando",
   "Removals blocked": "Bajas bloqueadas",
   "Up to date": "Correcta",
+  "Missing Immich previews": "Vistas previas de Immich no disponibles",
+  "Import errors": "Errores de importación",
   "Sync failed": "Error de sincronización",
   "Sending to ": "Enviando a ",
   "Delivery failed": "Error de envío",

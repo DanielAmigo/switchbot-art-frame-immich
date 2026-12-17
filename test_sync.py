@@ -8,7 +8,7 @@ from uuid import uuid4
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from sync import sync
+from sync import PartialSync, sync
 
 
 class Integration(unittest.IsolatedAsyncioTestCase):
@@ -16,6 +16,7 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.album, self.first, self.second = [str(uuid4()) for _ in range(3)]
         self.live = []
         self.ids = [self.first, self.second]
+        self.missing_preview = None
         self.failure = False
         self.excluded = None
         self.downloads = []
@@ -113,6 +114,8 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         if path.endswith("/thumbnail"):
             self.assertEqual(req.query["size"], "preview")
             uid = path.split("/")[1]
+            if uid == self.missing_preview:
+                raise web.HTTPNotFound()
             self.downloads.append(uid)
             return web.Response(body=uid.encode(), content_type="image/jpeg")
         raise web.HTTPNotFound()
@@ -155,3 +158,19 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             stats = await sync(False, self.folder)
             self.assertTrue(stats["blocked"])
         self.assertEqual(len(self.live), 4)
+
+    async def test_missing_preview_preserves_last_success_and_retries(self):
+        first = await sync(False, self.folder)
+        self.missing_preview = str(uuid4())
+        self.ids.append(self.missing_preview)
+        with self.assertRaises(PartialSync) as caught:
+            await sync(False, self.folder)
+        stats = caught.exception.stats
+        self.assertEqual(stats["last"], first["last"])
+        self.assertEqual((stats["total"], stats["synced"], stats["pending"]), (3, 2, 1))
+        self.assertEqual((stats["errors"], stats["missing_previews"]), (1, 1))
+        self.missing_preview = None
+        final = await sync(False, self.folder)
+        self.assertEqual(final["synced"], 3)
+        self.assertEqual(final["errors"], 0)
+        self.assertEqual(self.downloads, self.ids)

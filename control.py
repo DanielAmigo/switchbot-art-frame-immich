@@ -17,7 +17,7 @@ import aiomqtt
 
 from frame_storage import AccountUnavailable, Storage
 from language import tr
-from sync import Store, bootstrap, destination, report, request, setting, sync, ws_call
+from sync import PartialSync, Store, bootstrap, destination, report, request, setting, sync, ws_call
 
 ROOT = "immich_marcos"
 FRAMES = ("20", "82")
@@ -416,6 +416,15 @@ async def run():
             try:
                 stats = await sync()
                 result = tr("Removals blocked") if stats["blocked"] else tr("Up to date")
+            except PartialSync as exc:
+                report(exc)
+                stats = exc.stats
+                reason = (
+                    tr("Missing Immich previews")
+                    if stats["missing_previews"] == stats["errors"]
+                    else tr("Import errors")
+                )
+                result = f"{stats['synced']}/{stats['total']} · {reason} ({stats['errors']})"
             except Exception as exc:
                 report(exc)
                 result = tr("Sync failed")
