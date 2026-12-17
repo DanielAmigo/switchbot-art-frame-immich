@@ -1,0 +1,14 @@
+services:
+  sync:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes: ["./state:/state"]
+    networks: [immich]
+networks:
+  immich:
+    external: true
+    name: ${IMMICH_NETWORK:-docker_default}
