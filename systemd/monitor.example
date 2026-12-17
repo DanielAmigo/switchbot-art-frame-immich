@@ -1,0 +1,7 @@
+# Copy to .env.monitor in the project root and set your own HA entity IDs.
+ALERT_PROXY=sensor.example_proxy_uptime
+ALERT_BLE_20=sensor.example_left_local_images
+ALERT_BLE_82=sensor.example_right_local_images
+ALERT_BATTERY_20=sensor.example_left_battery
+ALERT_BATTERY_82=sensor.example_right_battery
+ALERT_TELEGRAM=false

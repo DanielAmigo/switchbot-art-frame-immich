@@ -11,6 +11,7 @@ This project builds on **[Art Frame Studio by dnlbbrg](https://github.com/dnlbbr
 - Incremental sync from one Immich album to a dedicated Studio album. SQLite tracks asset versions, retries and album membership across restarts.
 - A two-frame scheduler with staggered changes, quiet hours, pause, away mode and a preference for new photos.
 - A delivery check that matches the selected Studio image to its SwitchBot cloud index and verifies that index against the frame's Bluetooth report.
+- Optional [Home Assistant and Telegram alerts](docs/monitoring.md) for outages, low batteries, sync failures and recovery.
 - MQTT discovery, a separate Home Assistant dashboard, battery and storage warnings, a local backup script and isolated tests.
 - An optional [ESPHome proxy configuration](esphome/README.md) for a NodeMCU-32S near the frames.
 

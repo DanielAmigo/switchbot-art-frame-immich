@@ -1,0 +1,14 @@
+[Unit]
+Description=Check the Immich bridge and frame alerts
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=__ROOT__
+EnvironmentFile=__ROOT__/.env
+EnvironmentFile=__ROOT__/.env.monitor
+EnvironmentFile=-__ROOT__/.env.telegram
+ExecStart=/usr/bin/python3 -B __ROOT__/monitor.py
+UMask=0077
+NoNewPrivileges=true
+TimeoutStartSec=90

@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import aiohttp
 import aiomqtt
 
-from frame_storage import AccountUnavailable, Storage
+from frame_storage import AccountUnavailable, Storage, StorageFailure
 from language import tr
 from sync import PartialSync, Store, bootstrap, destination, report, request, setting, sync, ws_call
 
@@ -217,7 +217,7 @@ async def show_studio_ble(client, ha, device, image, fit, db, variant):
         index = pending[0]["image_index"]
     else:
         if len(before["entries"]) >= before["capacity"]:
-            raise RuntimeError("SwitchBot album full")
+            raise StorageFailure("SwitchBot album full")
         sent = await ws_call(
             client, ha, "artframe_studio/send", targets=[device], image_ids=[image], fit=fit
         )
@@ -406,12 +406,22 @@ async def run():
     event = asyncio.Event()
     updates = asyncio.Event()
     commands = asyncio.Queue(maxsize=32)
+    health = db.get("health", {})
+    failures = health.setdefault("delivery", {})
+
+    async def heartbeat():
+        while True:
+            health["heartbeat"] = int(time.time())
+            db.put("health", health)
+            await asyncio.sleep(60)
 
     async def synchronize():
         nonlocal due, stats, result
         while True:
             event.clear()
             result = tr("Syncing")
+            health["started"] = int(time.time())
+            db.put("health", health)
             updates.set()
             try:
                 stats = await sync()
@@ -429,6 +439,10 @@ async def run():
                 report(exc)
                 result = tr("Sync failed")
                 stats["errors"] = max(stats.get("errors", 0), 1)
+            health["completed"] = int(time.time())
+            health["sync_errors"] = health.get("sync_errors", 0) + 1 if stats.get("errors") else 0
+            health["sync_status"] = result
+            db.put("health", health)
             delay = max(60, int(os.getenv("INTERVAL_SECONDS", "900")))
             due = time.time() + delay
             updates.set()
@@ -472,15 +486,27 @@ async def run():
                 try:
                     action = tr("Sending to ") + n
                     updates.set()
-                    outcomes.append(await change(db, state, [n], previous))
+                    outcome = await change(db, state, [n], previous)
+                    outcomes.append(outcome)
+                    if outcome != tr("No change available"):
+                        failures.pop(n, None)
                 except Exception as exc:
                     report(exc)
+                    if isinstance(exc, AccountUnavailable):
+                        failures[n] = "account"
+                    elif isinstance(exc, StorageFailure):
+                        failures[n] = "storage"
+                    elif (state.get("retry", {}).get(n, {}).get("attempt", 0) >= 3
+                          or state["enabled"] != "ON" or state["pause" + n] == "ON"
+                          or os.getenv("FRAME_DELIVERY") != "studio_ble"):
+                        failures.setdefault(n, "delivery")
                     if isinstance(exc, AccountUnavailable):
                         outcomes.append(tr("Check SwitchBot account in Art Frame Tools") + " " + n)
                     else:
                         outcomes.append(tr("Delivery failed"))
                     if os.getenv("FRAME_DELIVERY") == "studio_ble":
                         state.setdefault("retry", {}).setdefault(n, {})
+                db.put("health", health)
                 if n in state.get("retry", {}):
                     defer_retry(state["retry"][n], time.time())
                     db.put("settings", state)
@@ -555,6 +581,6 @@ async def run():
     ):
         setting(k)
     try:
-        await asyncio.gather(synchronize(), coordinator(), mqtt())
+        await asyncio.gather(synchronize(), coordinator(), mqtt(), heartbeat())
     finally:
         db.db.close()

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the Immich bridge every minute
+
+[Timer]
+OnStartupSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

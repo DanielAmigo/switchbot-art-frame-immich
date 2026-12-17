@@ -260,7 +260,8 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_second_delete_after_disconnect(self):
         self.store.service.side_effect = TimeoutError
-        with self.assertRaises(TimeoutError):
+        from frame_storage import StorageFailure
+        with self.assertRaises(StorageFailure):
             await self.store.prepare("4", ["fit"])
         from frame_storage import Storage
         restarted = Storage(None, "url", "AA", "sensor.test", [], self.db)

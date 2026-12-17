@@ -204,6 +204,9 @@ async def sync(dry=False, directory=Path("/state")):
         print(f"Frames detected in HA: {len(info['frames'])}")
         db = Store(directory, source, dry)
         try:
+            if not dry and os.getenv("FRAME_DELIVERY") == "studio_ble":
+                db.put("studio", {"account_error": bool(info.get("app_auth_failed"))
+                        or info.get("app_connection") != "ok"})
             key = ha + "/" + target["id"]
             state = db.get(key, {"assets": {}, "owned": [], "missing": []})
             assets = state["assets"]

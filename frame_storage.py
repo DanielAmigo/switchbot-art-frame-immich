@@ -6,6 +6,10 @@ import os
 from sync import request, setting, ws_call
 
 
+class StorageFailure(RuntimeError):
+    """The bridge could not free a verified slot."""
+
+
 class AccountUnavailable(RuntimeError):
     """The Tools account could not read the selected cloud copy."""
 
@@ -181,6 +185,16 @@ class Storage:
         return await self.finish_removal()
 
     async def prepare(self, image, variant):
+        try:
+            return await self._prepare(image, variant)
+        except AccountUnavailable:
+            raise
+        except Exception as exc:
+            if "removing" in self.data:
+                raise StorageFailure("Storage cleanup incomplete") from exc
+            raise
+
+    async def _prepare(self, image, variant):
         if "removing" in self.data:
             if os.getenv("FRAME_AUTO_SPACE") != "true":
                 raise RuntimeError("Storage recovery paused")
@@ -205,8 +219,13 @@ class Storage:
         if local["free_slots"] < 1 or (not pending and len(listing["entries"]) >= listing["capacity"]):
             if os.getenv("FRAME_AUTO_SPACE") != "true":
                 raise RuntimeError("Automatic storage management disabled")
-            record = victim(records, listing, local)
-            local, listing = await self.evict(record)
+            try:
+                record = victim(records, listing, local)
+                local, listing = await self.evict(record)
+            except AccountUnavailable:
+                raise
+            except Exception as exc:
+                raise StorageFailure("Storage cleanup failed") from exc
             if local["free_slots"] < 1 or (not pending and len(listing["entries"]) >= listing["capacity"]):
-                raise RuntimeError("No verified space after removal")
+                raise StorageFailure("No verified space after removal")
         return listing

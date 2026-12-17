@@ -109,6 +109,10 @@ def build(frames, registry):
 Storage information unavailable over Bluetooth.
 {% endif %}""",
         )
+        if os.getenv("FRAME_AUTO_SPACE") == "true" and os.getenv("FRAME_DELIVERY") == "studio_ble":
+            template = template.split("{% if slots == 0 %}")[0] + (
+                "{% if slots == 0 %}\n\n" + tr("Automatic storage management") + "{% endif %}"
+            )
         for token, value in {
             "BATTERY": battery(n),
             "DAYS": studio(n, "battery_runtime"),
@@ -217,6 +221,19 @@ Storage information unavailable over Bluetooth.
             "entities": [{"entity": battery(n), "name": label(n)} for n in FRAMES],
         },
     ]
+    if os.getenv("FRAME_MONITOR") == "true":
+        system.insert(0, {
+            "type": "markdown",
+            "title": tr("Active alerts"),
+            "content": (
+                "{% set s = 'sensor.immich_marcos_alerts' %}"
+                "{% if as_timestamp(now()) - (state_attr(s,'checked') | int(0)) > 300 %}"
+                + tr("Check the monitor")
+                + "{% elif states(s) | int(0) == 0 %}✓ " + tr("No active alerts")
+                + "{% else %}{% for msg in state_attr(s,'messages') or [] %}"
+                + "\n- {{ msg }}\n{% endfor %}{% endif %}"
+            ),
+        })
     return {
         "title": tr("Frames"),
         "views": [

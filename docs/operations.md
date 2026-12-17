@@ -21,7 +21,7 @@ Run `python3 backup.py` from the checkout. The script uses SQLite's online backu
 Clone the project or unpack the source archive. A Git bundle also works offline.
 
 ```sh
-git clone /path/to/switchbot-art-frame-immich-v0.2.0.bundle switchbot-art-frame-immich
+git clone /path/to/switchbot-art-frame-immich-v0.3.0.bundle switchbot-art-frame-immich
 cd switchbot-art-frame-immich
 ```
 
@@ -64,9 +64,9 @@ The optional bluetooth mode calls the Tools upload endpoint and requires the acc
 
 ## Using the dashboard
 
-- **Frames** shows the last image reported by Studio. Pause pins the current photo against scheduled changes. Away mode also blocks manual coordinator commands. A battery warning appears at 20% or less or an estimated seven days or less. These are dashboard warnings only.
+- **Frames** shows the last image reported by Studio. Pause pins the current photo against scheduled changes. Away mode also blocks manual coordinator commands. A battery warning appears at 20% or less or an estimated seven days or less. The optional [monitor](monitoring.md) also sends battery percentage alerts to Telegram.
 - **Settings** controls framing, orientation, priorities and local time windows. Equal start and end hours allow a full day. The scheduler skips a sleeping frame.
-- **System** shows sync totals, frame storage, Studio delivery status and battery history. Sync now updates the library. It does not force a display change.
+- **System** shows active alerts when monitoring is enabled, sync totals, frame storage, Studio delivery status and battery history. Sync now updates the library. It does not force a display change.
 
 ## Troubleshooting
 
