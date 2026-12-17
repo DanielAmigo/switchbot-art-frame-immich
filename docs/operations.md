@@ -21,7 +21,7 @@ Run `python3 backup.py` from the checkout. The script uses SQLite's online backu
 Clone the project or unpack the source archive. A Git bundle also works offline.
 
 ```sh
-git clone /path/to/switchbot-art-frame-immich-v0.1.2.bundle switchbot-art-frame-immich
+git clone /path/to/switchbot-art-frame-immich-v0.2.0.bundle switchbot-art-frame-immich
 cd switchbot-art-frame-immich
 ```
 
@@ -48,7 +48,15 @@ Only album membership changes. Library copies and images already on physical fra
 
 ## Frame storage
 
-A Gen 1 frame has a limited local album. The coordinator checks the free slots reported by Tools and the cloud capacity before sending. Repeated uploads may consume additional slots. The dashboard warns at two or fewer free slots. When full, review and free space in the SwitchBot app before retrying. Studio's own gallery and third-party integrations have independent storage policies.
+With `FRAME_DELIVERY=studio_ble`, the bridge records each newly observed upload in SQLite under its source album and physical device. Existing photos, including photos uploaded before this upgrade, are untracked. Keep the database when moving the service.
+
+A matching tracked photo with the same framing and orientation can be displayed using the SwitchBot Bluetooth next and previous buttons. Intermediate images may appear briefly. The bridge checks each step against a fresh local inventory. Leave both buttons enabled and avoid concurrent slideshows or app changes while a transfer is in progress.
+
+To enable automatic cleanup, set `FRAME_AUTO_SPACE=true` in the private .env and run `docker compose up -d`. This requires Studio's targeted album deletion and Tools' local image actions. The default is off. At capacity the bridge selects the oldest eligible upload it recorded for this frame. It checks the album ID, local index, Studio image ID, deletion status and current display again, then asks Tools to remove that single index. If the cloud copy remains, it requests removal by exact album ID in Studio. The bridge never deletes Immich originals to make room.
+
+If no safe candidate exists, check the dashboard and free space manually. A lost deletion response leaves a recovery record. Subsequent attempts check both inventories before continuing and never repeat an uncertain local deletion. If the same entry remains, verify the displayed photo and remove that specific stale copy in the app before retrying. Do not clear the database to resolve a storage warning.
+
+Scheduled delivery retries run after approximately 2, 5 and 15 minutes within the active window. The selected image survives a restart. Automatic retries respect pause, vacation and rotation settings. With rotation off, use Next to resume a failed transfer manually.
 
 In studio_ble mode, Studio uploads a frame-specific variant. The coordinator matches its library ID to a new cloud entry and uses the cloud index for switchbot_art_frame.download_image. It verifies both the stored image list and the current image index over Bluetooth. If a different download is pending or the cloud response is ambiguous, the coordinator stops rather than guessing which image to display.
 

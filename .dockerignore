@@ -2,6 +2,7 @@
 !sync.py
 !Dockerfile
 !control.py
+!frame_storage.py
 !dashboard.py
 !language.py
 !es.json

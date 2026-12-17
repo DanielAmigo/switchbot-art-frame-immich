@@ -31,7 +31,7 @@ flowchart LR
     H[Home Assistant dashboard] <-->|MQTT| D
 ```
 
-Import and display run on separate schedules. Only selected images go to SwitchBot. A cloud status of *offline* does not block the Bluetooth workflow. The coordinator stops sending to a full frame and never requests deletion to make space. Repeated uploads can use more slots. See [storage and delivery limits](docs/operations.md#frame-storage).
+Import and display run on separate schedules. Only selected images go to SwitchBot. A cloud status of *offline* does not block the Bluetooth workflow. In `studio_ble` mode the bridge records new uploads and can reuse matching copies. Set `FRAME_AUTO_SPACE=true` to let it free a slot when needed. It skips untracked photos and checks the current display before removal. See [storage and delivery limits](docs/operations.md#frame-storage).
 
 ## Tested setup
 
@@ -39,7 +39,7 @@ Import and display run on separate schedules. Only selected images go to SwitchB
 | --- | --- |
 | Immich | 3.2.2, using the 3.2 metadata search API |
 | Home Assistant Core | 2026.12.2 |
-| Art Frame Studio | 0.1.7 |
+| Art Frame Studio | 0.3.0 |
 | SwitchBot Art Frame Tools | 0.9.0 |
 | Frames | Two 13.3-inch SwitchBot AI Art Frames, first generation |
 | Bluetooth | ESP32 with active ESPHome proxy connections |
@@ -83,6 +83,7 @@ The helper prompts for four credentials without echo. Edit the remaining setting
 | FRAME_20, FRAME_82 | Exact Studio names. The numbers are stable internal labels, not required hardware suffixes |
 | LABEL_20, LABEL_82 | Optional dashboard labels |
 | FRAME_DELIVERY | Uncomment studio_ble for automatic Gen 1 downloads |
+| FRAME_AUTO_SPACE | Defaults to false. Enable only with Studio 0.3.0 and Tools 0.9.0 or compatible versions. See [frame storage](docs/operations.md#frame-storage). |
 | INTERVAL_SECONDS, TZ | Album polling interval and local scheduling time zone |
 | UI_LANGUAGE | en by default, es for the Spanish dashboard and MQTT labels |
 

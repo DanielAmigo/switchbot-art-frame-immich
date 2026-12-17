@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 import aiohttp
 import aiomqtt
 
+from frame_storage import Storage
 from language import tr
 from sync import Store, bootstrap, destination, report, request, setting, sync, ws_call
 
@@ -115,6 +116,7 @@ def choose(state, ids, n, current, previous):
     other = "82" if n == "20" else "20"
     history = state["history"]
     forbidden = {current.get(other), *history.get(other, [])[-1:]} if len(ids) > 1 else set()
+    forbidden.add(state.get("retry", {}).get(other, {}).get("image"))
     pool = [i for i in ids if i not in forbidden]
     if not pool:
         return None
@@ -197,21 +199,16 @@ async def download_pending(client, ha, sensor, index):
         raise RuntimeError("Frame did not confirm the requested image")
 
 
-async def show_studio_ble(client, ha, device, image, fit):
-    sensor = ble_entity(await ws_call(client, ha, "config/entity_registry/list"), device)
+async def show_studio_ble(client, ha, device, image, fit, db, variant):
+    registry = await ws_call(client, ha, "config/entity_registry/list")
+    sensor = ble_entity(registry, device)
     if not sensor:
         raise RuntimeError("Bluetooth target missing or ambiguous")
-    headers = {"Authorization": "Bearer " + setting("HA_TOKEN")}
-    local = await request(client, "GET", ha + "/states/" + sensor, headers=headers)
-    if local["state"] in ("unknown", "unavailable") or local["attributes"].get("free_slots", 0) < 1:
-        raise RuntimeError("Bluetooth unavailable or frame full")
-
-    async def album():
-        return await ws_call(
-            client, ha, "artframe_studio/frame/album", device_id=device, fresh=True
-        )
-
-    before = await album()
+    storage = Storage(client, ha, device, sensor, registry, db)
+    before = await storage.prepare(image, variant)
+    if before is None:
+        await recheck(client, ha, device)
+        return
     old = {e["album_id"] for e in before["entries"]}
     pending = [e for e in before["entries"] if not e["on_frame"] and e["created_by_api"]]
     if pending:
@@ -229,7 +226,7 @@ async def show_studio_ble(client, ha, device, image, fit):
             raise RuntimeError("Unexpected Studio delivery")
         for wait in (2, 3, 4, 5, 7, 10, 15):
             await asyncio.sleep(wait)
-            entries = (await album())["entries"]
+            entries = (await storage.album())["entries"]
             added = [e for e in entries if e["album_id"] not in old]
             if len(added) > 1:
                 raise RuntimeError("Concurrent uploads. Download cancelled")
@@ -238,11 +235,18 @@ async def show_studio_ble(client, ha, device, image, fit):
             entry = added[0]
             if not entry["created_by_api"] or entry["image_id"] != image:
                 raise RuntimeError("Cloud image does not match the request")
+            if entry["image_index"] in {e["image_index"] for e in before["entries"]}:
+                raise RuntimeError("Reused index during upload")
+            storage.remember(entry, variant)
             index = entry["image_index"]
             break
         else:
             raise RuntimeError("Studio has not identified the upload yet")
     await download_pending(client, ha, sensor, index)
+    await recheck(client, ha, device)
+
+
+async def recheck(client, ha, device):
     try:
         await ws_call(
             client, ha, "artframe_studio/frame/command", device_id=device, command="recheck"
@@ -264,6 +268,7 @@ async def change(db, state, targets, previous=False):
         sent = []
         studio_ble = os.getenv("FRAME_DELIVERY") == "studio_ble"
         use_ble = studio_ble or os.getenv("FRAME_DELIVERY") == "bluetooth"
+        index_by_frame = {}
         if studio_ble:
             if info.get("app_connection") != "ok":
                 raise RuntimeError("Check the linked app account in Studio")
@@ -286,7 +291,7 @@ async def change(db, state, targets, previous=False):
                 )
                 for entry in listing["entries"]:
                     if entry["image_index"] == index and entry.get("image_id") in ids:
-                        current[n] = entry["image_id"]
+                        current[n] = index_by_frame[n] = entry["image_id"]
                         history = state["history"].setdefault(n, [])
                         if not history or history[-1] != current[n]:
                             history.append(current[n])
@@ -298,12 +303,28 @@ async def change(db, state, targets, previous=False):
                 continue
             if state["vacation"] == "ON":
                 continue
-            image = choose(state, ids, n, current, previous)
+            retry = state.setdefault("retry", {}).get(n)
+            image = retry.get("image") if studio_ble and retry and retry.get("image") in ids else None
+            if image and image == current.get(n) and index_by_frame.get(n) == image:
+                state["retry"].pop(n)
+                db.put("settings", state)
+                sent.append(n)
+                continue
+            if image and image == current.get("82" if n == "20" else "20"):
+                raise RuntimeError("Retry target is on the other frame")
+            if not image:
+                image = choose(state, ids, n, current, previous)
             if image is None:
                 continue
             fit = "contain" if state["fit"] in (tr("Fit"), "Fit") else "cover"
             if studio_ble:
-                await show_studio_ble(client, ha, device, image, fit)
+                variant = [fit] + [f["info"].get(k) for k in (
+                    "orientation", "mounting", "mat_percent", "contain_background", "size_class"
+                )]
+                state["retry"][n] = {**(retry or {}), "image": image, "due": time.time() + 300}
+                db.put("settings", state)
+                await show_studio_ble(client, ha, device, image, fit, db, variant)
+                state["retry"].pop(n, None)
             elif use_ble:
                 await show_ble(client, ha, device, image, fit)
             else:
@@ -314,7 +335,7 @@ async def change(db, state, targets, previous=False):
                     raise RuntimeError("Frame rejected delivery")
             current[n] = image
             history = state["history"].setdefault(n, [])
-            if previous:
+            if previous and image in history:
                 del history[len(history) - 1 - history[::-1].index(image) + 1 :]
             else:
                 history.append(image)
@@ -363,6 +384,16 @@ def stamp(timestamp):
         if timestamp
         else tr("No data")
     )
+
+
+def defer_retry(retry, now):
+    attempt = retry.get("attempt", 0)
+    delays = (120, 300, 900)
+    retry["attempt"] = attempt + 1
+    if attempt < len(delays):
+        retry["due"] = now + delays[attempt]
+    else:
+        retry.pop("due", None)
 
 
 async def run():
@@ -416,19 +447,33 @@ async def run():
                 now = datetime.now(ZONE)
                 for n in FRAMES:
                     slot = next_time(state, n, now)
+                    retry = state.get("retry", {}).get(n, {})
                     if slot and slot <= now:
                         targets.append(n)
                         state["slots"][n] = slot.isoformat()
+                        retry.pop("attempt", None)
+                    elif slot and retry.get("due", float("inf")) <= time.time():
+                        hour = (now.hour - int(state["start"])) % 24
+                        if hour < ((int(state["end"]) - int(state["start"])) % 24 or 24):
+                            targets.append(n)
                 if targets:
                     db.put("settings", state)
-            if targets:
+            outcomes = []
+            for n in targets:
                 try:
-                    action = tr("Sending to ") + ", ".join(targets)
+                    action = tr("Sending to ") + n
                     updates.set()
-                    action = await change(db, state, targets, previous)
+                    outcomes.append(await change(db, state, [n], previous))
                 except Exception as exc:
                     report(exc)
-                    action = tr("Delivery failed")
+                    outcomes.append(tr("Delivery failed"))
+                    if os.getenv("FRAME_DELIVERY") == "studio_ble":
+                        state.setdefault("retry", {}).setdefault(n, {})
+                if n in state.get("retry", {}):
+                    defer_retry(state["retry"][n], time.time())
+                    db.put("settings", state)
+            if outcomes:
+                action = " / ".join(outcomes)
             updates.set()
 
     async def mqtt():
